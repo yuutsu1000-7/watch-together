@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111214">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Комната</title>
+<link rel="stylesheet" href="./style.css">
+<script defer src="./players.js"></script>
+<script defer src="./app.js"></script>
+</head>
+<body>
+<main id="room">
+ <div class="roombar">
+  <span id="status" role="status"></span>
+  <div class="actions">
+   <button id="invite" class="primary"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7.1 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg>Пригласить</button>
+   <button class="flat" onclick="document.querySelector('dialog').showModal()">Помощь</button>
+   <button id="exit"  class="flat">Выйти</button>
+  </div>
+ </div>
+ <div id="notice" role="status" hidden></div>
+ <div id="copyBox" hidden><label for="link">Ссылка для второго участника</label><input readonly id="link"></div>
+ <div class="layout">
+  <section class="movie">
+   <form id="source"><input id="url" type="text" inputmode="url" autocomplete="off" placeholder="Вставьте ссылку на видео" aria-label="Ссылка на видео" required maxlength="4096"><button class="primary">Загрузить</button></form>
+   <div id="screen">
+    <div id="empty"><strong>Добавьте видео по ссылке</strong><span>YouTube · VK Видео · RUTUBE · MP4 · WebM</span></div>
+    <div id="mount" hidden></div>
+   </div>
+   <div id="controls" hidden>
+    <button id="toggle" class="flat" aria-label="Пуск или пауза">▶</button>
+    <button id="back" class="flat" aria-label="Назад на 10 секунд">−10</button>
+    <button id="ahead" class="flat" aria-label="Вперёд на 10 секунд">+10</button>
+    <input id="seek" type="range" min="0" value="0" step="0.1" aria-label="Перемотка">
+    <span id="time"></span>
+   </div>
+   <div id="problem" role="alert" hidden></div>
+   <p id="hint">Управлять просмотром можете вы оба.</p>
+  </section>
+  <aside>
+   <h2>Чат</h2>
+   <div id="messages" role="log" aria-live="polite"><p id="waiting">Пригласите второго участника, чтобы начать общение.</p></div>
+   <form id="chat"><input id="message" autocomplete="off" maxlength="1500" placeholder="Сообщение…" aria-label="Сообщение" required disabled><button class="primary" aria-label="Отправить" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 3 3 10l8 3 3 8Z M11 13 21 3"/></svg></button></form>
+  </aside>
+ </div>
+</main>
+<dialog aria-labelledby="how">
+ <button class="flat close" aria-label="Закрыть" onclick="this.parentNode.close()">×</button>
+ <h2 id="how">Как это работает</h2>
+ <ol><li>Создайте комнату и нажмите «Пригласить». Отправьте скопированную ссылку тому, с кем хотите смотреть фильм.</li>
+ <li>Оставьте вкладку открытой. Когда вы оба в комнате, вставьте ссылку на видео и нажмите «Загрузить».</li>
+ <li>Запускайте, ставьте на паузу и перематывайте вдвоём. Если браузер заблокировал автозапуск, нажмите ▶ на своём устройстве.</li></ol>
+ <p>Подойдут YouTube, VK Видео, RUTUBE и прямые ссылки на файлы, которые воспроизводят оба браузера. Некоторые ролики запрещают встраивание. Реклама может нарушить синхронизацию.</p>
+ <p>Соединение прямое через WebRTC. Участники могут видеть IP-адреса друг друга. Отправляйте ссылку только знакомым.</p>
+</dialog>
+</body>
+</html>
