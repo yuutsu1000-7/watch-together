@@ -107,6 +107,7 @@ function createPlayer(spec, mount, events) {
         case 'player:currentTime': if(Number.isFinite(d.time)) p.time=d.time; break;
         case 'player:changeState':
           if(['playing','paused','stopped'].includes(d.state)) p.playing=d.state==='playing';
+          events.sample();
           break;
         case 'player:error': fail(); break;
       }
@@ -123,7 +124,7 @@ function createPlayer(spec, mount, events) {
       vk.on('error',()=>fail('VK Видео недоступно. Попробуйте ссылку из кода встраивания с параметром hash или выберите другое видео.'));
       vk.on('autoplaySoundProhibited',blocked);
       for(const event of ['started','resumed','paused','ended'])
-        vk.on(event,()=>{p.playing=['started','resumed'].includes(event)});
+        vk.on(event,()=>{p.playing=['started','resumed'].includes(event);events.sample()});
     }).catch(()=>fail());
   } else {
     const init=()=>{
@@ -133,7 +134,7 @@ function createPlayer(spec, mount, events) {
         playerVars:{playsinline:1,origin:location.origin},
         events:{
           onReady:ready, onAutoplayBlocked:blocked,
-          onStateChange:e=>{if([0,1,2].includes(e.data)) p.playing=e.data===1},
+          onStateChange:e=>{if(!signal.aborted && [0,1,2].includes(e.data)){p.playing=e.data===1;events.sample()}},
           onError:e=>fail(issue+' Код YouTube '+e.data+'.')
         }});
       release=()=>yt.destroy();

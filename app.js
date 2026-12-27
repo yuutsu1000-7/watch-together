@@ -29,8 +29,10 @@ function problem(text=''){
 // One ordered, reliable WebRTC data channel per pair. No server-side room state.
 let peer, channel, retry, deadline, live=false, stopped=false, delay=0;
 const address='duet-'+room;
+const voice=setupVoice({host,send,token,call:(stream,id)=>peer.call(channel.peer,stream,{metadata:{id}})});
 function status(label,connected=false){
   live=connected;
+  voice.online(connected);
   $('status').textContent=label;
   $('status').classList.toggle('live',connected);
   $('message').disabled=$('chat').querySelector('button').disabled=!connected;
@@ -85,6 +87,7 @@ async function start(){
       if(host){status('Ожидаем второго участника');notice()}
       else dial();
     });
+    peer.on('call',call=>voice.answer(call,live && call.peer===channel?.peer));
     peer.on('connection',c=>{if(host) bind(c); else c.close()});
     peer.on('disconnected',()=>{
       if(stopped) return;
@@ -107,7 +110,7 @@ async function start(){
     notice('Не удалось загрузить PeerJS. Проверьте соединение и обновите страницу.');
   }
 }
-window.addEventListener('pagehide',()=>{stopped=true;peer?.destroy()});
+window.addEventListener('pagehide',()=>{stopped=true;voice.online(false);peer?.destroy()});
 window.addEventListener('pageshow',e=>{if(e.persisted) location.reload()});
 function ping(){send({kind:'ping',sent:performance.now()})}
 function bubble(text,mine){
@@ -133,7 +136,7 @@ function describe(){
   $('hint').textContent=label+' · '+(!live?'Ждём второго участника.':player.embedded?'Управление зависит от сайта. При блокировке запуска нажмите ▶ в самом плеере.':'Управлять просмотром можете вы оба.');
 }
 let player, videoURL='', mediaId='', leader=host, revision=0;
-let target=null, lastSample, quietUntil=0, dragging=false, check;
+let target=null, lastSample, quietUntil=0, check, settling=false;
 const now=()=>performance.now();
 function snapshot(){
   if(player?.ready){
@@ -162,7 +165,8 @@ function applyTarget(){
   player.read();
   const t=desired(),run=target.run;
   const jump=Math.abs(player.time-t)>(run ? .45 : .22);
-  quietUntil=now()+(player.embedded?1300:300);
+  settling=player.embedded && (jump || run!==player.playing);
+  quietUntil=now()+(settling?4300:300);
   if(!run && player.playing) player.pause();
   if(jump) player.seek(t);
   if(run && !player.playing) player.play();
@@ -192,19 +196,19 @@ function media(raw,id,initial){
     problem('Проверьте адрес. Нужна полная HTTPS-ссылка на видео или файл.');return false;
   }
   player?.destroy(); clearTimeout(check);
-  videoURL=raw;mediaId=id;target=initial;lastSample=null;quietUntil=0;dragging=false;
+  videoURL=raw;mediaId=id;target=initial;lastSample=null;quietUntil=0;settling=false;
   $('empty').hidden=true; $('mount').hidden=false;
-  $('controls').hidden=true; $('url').value=raw;
+  $('url').value=raw;
   $('hint').textContent='Загружаем видео…'; problem();
   player=createPlayer(spec,$('mount'),{
     ready(){
-      $('controls').hidden=!player.embedded;
       describe();
+      lastSample={time:player.time,playing:player.playing,at:now()};
       problem();applyTarget();
     },
-    change:nativeChange,blocked,
+    change:nativeChange, sample:sampleEmbedded, blocked,
     error(text){
-      $('controls').hidden=true; $('hint').textContent='Синхронизация недоступна.';
+      $('hint').textContent='Синхронизация недоступна.';
       problem(text);
       send({kind:'unavailable',id});
     }
@@ -218,38 +222,36 @@ $('source').onsubmit=e=>{
   notice(); leader=true;revision++;
   send({kind:'load',url:raw,id,rev:revision,t:0,run:false});
 };
-function control(offset,toggle=false,absolute=false){
-  if(!player?.ready) return;
-  player.read();problem();
-  const end=player.duration>0?player.duration:Infinity;
-  const t=Math.min(end,Math.max(0,absolute?offset:player.time+offset));
-  publish(t,toggle?!player.playing:player.playing);
-  applyTarget();
-}
-$('toggle').onclick=()=>control(0,true);
-$('back').onclick=()=>control(-10);
-$('ahead').onclick=()=>control(10);
-$('seek').oninput=()=>{dragging=true};
-$('seek').onchange=()=>{dragging=false;control(+$('seek').value,false,true)};
-
-setInterval(()=>{
+// Player callbacks also fire for our own remote commands. Wait for the
+// requested state before treating changes as the local user's controls.
+function sampleEmbedded(){
   if(!player?.ready || !player.embedded) return;
   player.read();
-  const {time,playing,duration}=player,at=now();
-  $('toggle').textContent=playing?'Ⅱ':'▶';
-  $('time').textContent=Math.floor(time/60)+':'+String(Math.floor(time%60)).padStart(2,'0');
-  $('seek').disabled=!(duration>0 && Number.isFinite(duration));
-  if(!dragging && !$('seek').disabled){$('seek').max=duration;$('seek').value=time}
-  if(lastSample && at>quietUntil){
-    const dt=(at-lastSample.at)/1000;
-    const jumped=dt<1 && Math.abs(time-lastSample.time-(playing?dt:0))>1.35;
-    const changed=playing!==lastSample.playing;
-    if((changed || jumped) && (!target || playing!==target.run || Math.abs(time-desired())>1.2)){
-      problem();clearTimeout(check);publish(time,playing);
-    }else if(changed && playing && target?.run) problem();
-  }
+  const {time,playing}=player,at=now(), prev=lastSample;
   lastSample={time,playing,at};
-},240);
+  if(!prev) return;
+  const drift=target ? Math.abs(time-desired()) : Infinity;
+  if(settling && target){
+    if(!target.run && playing && !prev.playing && at<quietUntil) player.pause();
+    if(playing===target.run && drift<1.4){
+      settling=false;
+      quietUntil=at+750;
+      problem();
+    }else if(at>=quietUntil) settling=false;
+    return;
+  }
+  const dt=(at-prev.at)/1000, step=time-prev.time;
+  const jumped=at>quietUntil && (step < -1.2 || step > (playing ? dt+1.4 : .65));
+  if(playing!==prev.playing && target?.run===playing){
+    problem();
+    if(playing && !leader && drift>1.4) applyTarget();
+    return;
+  }
+  if(playing!==prev.playing || (jumped && drift>1.1)){
+    problem();clearTimeout(check);publish(time,playing);
+  }
+}
+setInterval(sampleEmbedded,240);
 setInterval(()=>{
   if(!live) return;
   ping();
@@ -267,6 +269,7 @@ function receive(m){
   }
   const welcome=m.kind==='welcome' && !host && !live;
   if(!live && !welcome) return;
+  if(live && m.kind==='voice') return voice.receive(m);
   if(m.kind==='chat' && typeof m.text==='string') return bubble(m.text.slice(0,1500),false);
   if(m.kind==='ping') return send({kind:'pong',sent:m.sent});
   if(m.kind==='pong'){
@@ -303,3 +306,4 @@ function receive(m){
   revision=m.rev;leader=false;
 }
 start();
+

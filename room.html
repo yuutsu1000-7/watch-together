@@ -6,9 +6,10 @@
 <meta name="theme-color" content="#111214">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Комната</title>
-<link rel="stylesheet" href="./style.css">
-<script defer src="./players.js"></script>
-<script defer src="./app.js?v=2"></script>
+<link rel="stylesheet" href="./style.css?v=3">
+<script defer src="./players.js?v=3"></script>
+<script defer src="./voice.js"></script>
+<script defer src="./app.js?v=3"></script>
 </head>
 <body>
 <main id="room">
@@ -29,18 +30,25 @@
     <div id="empty"><strong>Добавьте видео по ссылке</strong><span>YouTube · VK Видео · RUTUBE · MP4 · WebM</span></div>
     <div id="mount" hidden></div>
    </div>
-   <div id="controls" hidden>
-    <button id="toggle" class="flat" aria-label="Пуск или пауза">▶</button>
-    <button id="back" class="flat" aria-label="Назад на 10 секунд">−10</button>
-    <button id="ahead" class="flat" aria-label="Вперёд на 10 секунд">+10</button>
-    <input id="seek" type="range" min="0" value="0" step="0.1" aria-label="Перемотка">
-    <span id="time"></span>
-   </div>
    <div id="problem" role="alert" hidden></div>
    <p id="hint">Управлять просмотром можете вы оба.</p>
   </section>
   <aside>
-   <h2>Чат</h2>
+   <div class="chatTitle">
+    <h2>Чат</h2>
+    <button id="settings" class="flat" aria-label="Настройки микрофона" title="Настройки микрофона" aria-haspopup="dialog">
+     <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
+    </button>
+   </div>
+   <div class="voiceBox">
+    <div class="voiceActions">
+     <button id="voice" disabled><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg><span id="voiceLabel">Голосовой чат</span></button>
+     <button id="hang" hidden aria-label="Выйти из голосового чата" title="Выйти из голосового чата"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M1 14C1 6 23 6 23 14v2a1 1 0 0 1-1 1l-5-1a1 1 0 0 1-1-1v-3a14 14 0 0 0-8 0v3a1 1 0 0 1-1 1l-5 1a1 1 0 0 1-1-1Z"/></svg></button>
+    </div>
+    <div id="voiceState" role="status"></div>
+    <button id="hear" class="flat" hidden>Включить звук</button>
+    <audio id="remote" autoplay playsinline></audio>
+   </div>
    <div id="messages" role="log" aria-live="polite"><p id="waiting">Пригласите второго участника, чтобы начать общение.</p></div>
    <form id="chat"><input id="message" autocomplete="off" maxlength="1500" placeholder="Сообщение…" aria-label="Сообщение" required disabled><button class="primary" aria-label="Отправить" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 3 3 10l8 3 3 8Z M11 13 21 3"/></svg></button></form>
   </aside>
@@ -54,6 +62,20 @@
  <li>Запускайте, ставьте на паузу и перематывайте вдвоём. Если браузер заблокировал автозапуск, нажмите ▶ на своём устройстве.</li></ol>
  <p>Подойдут YouTube, VK Видео, RUTUBE и прямые ссылки на файлы, которые воспроизводят оба браузера. Некоторые ролики запрещают встраивание. Реклама может нарушить синхронизацию.</p>
  <p>Соединение прямое через WebRTC. Участники могут видеть IP-адреса друг друга. Отправляйте ссылку только знакомым.</p>
+</dialog>
+<dialog id="audioSettings" aria-labelledby="voiceTitle">
+ <button class="flat close" aria-label="Закрыть" onclick="this.parentNode.close()">×</button>
+ <h2 id="voiceTitle">Настройки голоса</h2>
+ <label for="mic">Микрофон</label>
+ <select id="mic"><option value="">По умолчанию</option></select>
+ <p id="micNote">Если список пуст, войдите в голосовой чат и разрешите доступ к микрофону.</p>
+ <label for="noise">Шумоподавление</label>
+ <select id="noise">
+  <option value="0">Выкл.</option><option value="1">Слабое</option>
+  <option value="2" selected>Среднее</option><option value="3">Сильное</option>
+ </select>
+ <p>Чем выше уровень, тем тише фон в паузах. Если пропадает тихая речь, уменьшите уровень.</p>
+ <p id="micError" role="alert"></p>
 </dialog>
 </body>
 </html>
