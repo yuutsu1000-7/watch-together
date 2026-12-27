@@ -78,7 +78,7 @@ function dial(){
 async function start(){
   status('Подключение…');
   try{
-    await loadScript('https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js');
+    await loadScript('./peerjs.min.js');
     peer=new Peer(host?address:undefined);
     peer.on('open',()=>{
       if(live || stopped) return;
@@ -104,7 +104,7 @@ async function start(){
     });
   }catch{
     status('Нет связи');
-    notice('Не удалось загрузить PeerJS. Проверьте доступ к CDN и обновите страницу.');
+    notice('Не удалось загрузить PeerJS. Проверьте соединение и обновите страницу.');
   }
 }
 window.addEventListener('pagehide',()=>{stopped=true;peer?.destroy()});
