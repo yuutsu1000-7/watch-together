@@ -6,21 +6,22 @@
 <meta name="theme-color" content="#111214">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Комната</title>
-<link rel="stylesheet" href="./style.css?v=3">
+<link rel="stylesheet" href="./style.css?v=4">
 <script defer src="./players.js?v=3"></script>
-<script defer src="./voice.js"></script>
-<script defer src="./app.js?v=3"></script>
+<script defer src="./voice.js?v=4"></script>
+<script defer src="./app.js?v=4"></script>
 </head>
 <body>
 <main id="room">
  <div class="roombar">
-  <span id="status" role="status"></span>
+  <div class="connect"><span id="status" role="status"></span><button id="again" class="flat" hidden>Повторить</button></div>
   <div class="actions">
    <button id="invite" class="primary"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7.1 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg>Пригласить</button>
    <button class="flat" onclick="document.querySelector('dialog').showModal()">Помощь</button>
    <button id="exit"  class="flat">Выйти</button>
   </div>
  </div>
+ <div id="storageError" role="alert" hidden>Браузер не даёт сохранить комнату. Проверьте свободное место и доступ к данным сайта.</div>
  <div id="notice" role="status" hidden></div>
  <div id="copyBox" hidden><label for="link">Ссылка для второго участника</label><input readonly id="link"></div>
  <div class="layout">
@@ -58,9 +59,10 @@
  <button class="flat close" aria-label="Закрыть" onclick="this.parentNode.close()">×</button>
  <h2 id="how">Как это работает</h2>
  <ol><li>Создайте комнату и нажмите «Пригласить». Отправьте скопированную ссылку тому, с кем хотите смотреть фильм.</li>
- <li>Оставьте вкладку открытой. Когда вы оба в комнате, вставьте ссылку на видео и нажмите «Загрузить».</li>
+ <li>Когда вы оба в комнате, вставьте ссылку на видео и нажмите «Загрузить».</li>
  <li>Запускайте, ставьте на паузу и перематывайте вдвоём. Если браузер заблокировал автозапуск, нажмите ▶ на своём устройстве.</li></ol>
  <p>Подойдут YouTube, VK Видео, RUTUBE и прямые ссылки на файлы, которые воспроизводят оба браузера. Некоторые ролики запрещают встраивание. Реклама может нарушить синхронизацию.</p>
+ <p>По той же ссылке можно вернуться к просмотру. Браузер хранит адрес видео, позицию и до 200 сообщений. Участники комнаты обмениваются этой историей.</p>
  <p>Соединение прямое через WebRTC. Участники могут видеть IP-адреса друг друга. Отправляйте ссылку только знакомым.</p>
 </dialog>
 <dialog id="audioSettings" aria-labelledby="voiceTitle">

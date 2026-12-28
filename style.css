@@ -93,3 +93,7 @@ input{padding:10px}
 #messages{min-height:80px}
 aside{min-height:360px}
 @media(max-width:820px){aside{height:auto;min-height:380px}#messages{flex:auto;height:165px}}
+
+.connect{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#again{color:var(--accent);text-decoration:underline;font-size:14px;min-height:36px}
+#storageError{color:#ffbfb6;margin-bottom:12px}

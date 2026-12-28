@@ -1,9 +1,17 @@
 "use strict";
-function setupVoice({host,send,token,call}){
+function setupVoice({isHost,send,token,call}){
   const el=id=>document.getElementById(id);
   const devices=navigator.mediaDevices, mic=el('mic'), noise=el('noise'), remote=el('remote');
   const btn=el('voice'), hang=el('hang'), hear=el('hear');
   let online=false, session=null, other='', otherMuted=false, link=null, timer, info='';
+  let chosen='', joinTimer, waitingCall;
+  try{
+    chosen=localStorage.getItem('watch-mic')||'';
+    const level=localStorage.getItem('watch-noise');
+    if(level && /^[0-3]$/.test(level))noise.value=level;
+  }catch{}
+  if(chosen){mic.add(new Option('Сохранённый микрофон',chosen));mic.value=chosen}
+  function saveMic(){chosen=mic.value;try{localStorage.setItem('watch-mic',chosen)}catch{}}
   const stop=stream=>stream?.getTracks().forEach(t=>t.stop());
   const report=()=>send({kind:'voice',id:session?.id||'',muted:!!session?.muted});
   function show(){
@@ -22,6 +30,7 @@ function setupVoice({host,send,token,call}){
     if(!devices?.enumerateDevices) return;
     try{
       const choices=(await devices.enumerateDevices()).filter(d=>d.kind==='audioinput' && d.deviceId && d.deviceId!=='default');
+      if(!choices.length && chosen && !session?.id)return;
       const selected=mic.value;
       mic.replaceChildren(new Option('По умолчанию',''));
       choices.forEach((d,i)=>mic.add(new Option(d.label||'Микрофон '+(i+1),d.deviceId)));
@@ -38,6 +47,7 @@ function setupVoice({host,send,token,call}){
     old?.close();
   }
   function leave(message=''){
+    clearTimeout(joinTimer);clearTimeout(waitingCall);
     const s=session;session=null;
     if(s?.id && online) report();
     disconnect();
@@ -60,7 +70,7 @@ function setupVoice({host,send,token,call}){
   hear.onclick=playRemote;
   function hook(c){
     if(!c) return leave('Связь не установлена. Войдите снова.');
-    link=c;
+    clearTimeout(waitingCall);link=c;
     const fail=()=>{if(c===link) leave('Звонок завершён. Можно подключиться снова.')};
     timer=setTimeout(fail,18000);
     c.on('error',fail);
@@ -74,7 +84,12 @@ function setupVoice({host,send,token,call}){
   }
   // Only the owner dials. The guest's one-time id comes over the room data channel.
   function connect(){
-    if(!host || !session?.id || !other || link) return;
+    clearTimeout(waitingCall);
+    if(!session?.id || !other || link) return;
+    if(!isHost()){
+      waitingCall=setTimeout(()=>leave('Нет ответа от собеседника. Войдите в голосовой чат ещё раз.'),20000);
+      return;
+    }
     try{hook(call(session.out.stream,other))}catch{leave('Звонок не удался. Войдите снова.')}
   }
   async function capture(s){
@@ -96,13 +111,14 @@ function setupVoice({host,send,token,call}){
   }
   mic.onchange=async()=>{
     const s=session;
-    if(!s?.id) return;
+    if(!s?.id){saveMic();return}
     mic.disabled=true;el('micError').textContent='';
-    try{await capture(s)}
+    try{await capture(s);if(session===s)saveMic()}
     catch{if(session===s){mic.value=s.device;el('micError').textContent='Не удалось переключить микрофон. Остался предыдущий.'}}
     finally{if(session===s)mic.disabled=false}
   };
   noise.onchange=async()=>{
+    try{localStorage.setItem('watch-noise',noise.value)}catch{}
     const s=session;
     if(!s?.id) return;
     s.gate.port.postMessage(+noise.value);
@@ -115,10 +131,12 @@ function setupVoice({host,send,token,call}){
     if(!online || session) return;
     if(!devices?.getUserMedia){info='Браузер не поддерживает доступ к микрофону.';show();return}
     const s=session={muted:false,id:''};
+    joinTimer=setTimeout(()=>{if(session===s) leave('Не удалось включить микрофон. Проверьте разрешение и попробуйте снова.')},25000);
     mic.disabled=noise.disabled=true;info='';show();
     try{
       s.ctx=new AudioContext();
       await s.ctx.resume();
+      if(session!==s)return;
       await s.ctx.audioWorklet.addModule('./gate.js');
       if(session!==s) return;
       s.gate=new AudioWorkletNode(s.ctx,'speech-gate',{channelCount:1,channelCountMode:'explicit',outputChannelCount:[1]});
@@ -127,7 +145,7 @@ function setupVoice({host,send,token,call}){
       s.gate.connect(s.out);
       await capture(s);
       if(session!==s) return;
-      s.id=token();mic.disabled=noise.disabled=false;
+      clearTimeout(joinTimer);s.id=token();mic.disabled=noise.disabled=false;
       report();connect();show();
     }catch(e){
       if(session===s)leave(e.name==='NotAllowedError'?'Разрешите микрофон в настройках сайта и войдите снова.':
@@ -156,7 +174,7 @@ function setupVoice({host,send,token,call}){
       connect();show();
     },
     answer(c,member){
-      if(host || !member || !session?.id || link || c.metadata?.id!==session.id){c.close();return}
+      if(isHost() || !member || !session?.id || link || c.metadata?.id!==session.id){c.close();return}
       hook(c);c.answer(session.out.stream);
     }
   };
