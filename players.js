@@ -78,7 +78,20 @@ function createPlayer(spec, mount, events) {
     const v=document.createElement('video');
     v.controls=true; v.playsInline=true; v.preload='auto';
     p.read=()=>{p.time=v.currentTime; p.duration=v.duration; p.playing=!v.paused && !v.ended};
-    p.play=()=>v.play().catch(e=>{if(e.name==='NotAllowedError') blocked()});
+    const sound=document.getElementById('enableSound');
+    v.onvolumechange=()=>{if(!v.muted)sound.hidden=true};
+    sound.onclick=()=>{v.muted=false;sound.hidden=true};
+    p.play=()=>v.play().catch(async e=>{
+      if(signal.aborted || e.name!=='NotAllowedError')return;
+      if(v.muted)return blocked();
+      v.muted=true;
+      try{
+        await v.play();
+        if(!signal.aborted)sound.hidden=false;
+      }catch(err){
+        if(!signal.aborted){v.muted=false;if(err.name!=='AbortError')blocked()}
+      }
+    });
     p.pause=()=>v.pause();
     p.seek=t=>{v.currentTime=t};
     v.addEventListener('loadedmetadata',ready,{signal});
@@ -88,7 +101,7 @@ function createPlayer(spec, mount, events) {
       p.read(); events.change(name);
     },{signal});
     v.onratechange=()=>{if(v.playbackRate!==1) v.playbackRate=1};
-    release=()=>{v.removeAttribute('src'); v.load()};
+    release=()=>{sound.hidden=true;sound.onclick=null;v.removeAttribute('src');v.load()};
     mount.replaceChildren(v); v.src=spec.src;
   } else if (spec.type === 'RUTUBE') {
     const f=frame(spec.src);
