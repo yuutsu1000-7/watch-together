@@ -7,7 +7,14 @@ const room=match?.[2] || token();
 const invite=new URL(location.href);
 invite.hash='room='+room;
 $('link').value=invite.href;
-history.replaceState(null,'',invite.href);
+// A reload keeps the tab's identity. A copied link carries only the room id.
+const prior=history.state?.room===room ? history.state : null;
+const tab=prior?.tab || token();
+const serverToken=prior?.serverToken || token();
+function remember(remote=null){
+  history.replaceState({room,tab,serverToken,remote},'',invite.href);
+}
+remember(prior?.remote);
 $('exit').onclick=()=>location.replace('./');
 $('invite').onclick=async()=>{
   try{
@@ -30,6 +37,7 @@ function problem(text=''){
 // it over when the previous owner is gone, including after a full restart.
 let peer, channel, retry, deadline, live=false, stopped=false, delay=0;
 let generation=0, lastContact=0, failures=0, handoffs=0;
+let established=false, iceTimer, resumeProbe;
 const address='duet-'+room;
 const voice=setupVoice({isHost:()=>host,send,token,call:(stream,id)=>peer.call(channel.peer,stream,{metadata:{id}})});
 function status(label,connected=false){
@@ -49,7 +57,8 @@ function send(msg){
 }
 function resetConnection(){
   generation++;
-  clearTimeout(deadline); clearTimeout(retry);
+  clearTimeout(deadline); clearTimeout(retry);clearTimeout(iceTimer);
+  resumeProbe=null;delay=0;
   const old=peer;
   peer=null;channel=null;live=false;
   old?.destroy();
@@ -66,10 +75,24 @@ function nextRole(owner){
   resetConnection();
   retry=setTimeout(()=>start(owner),250);
 }
+function releaseChannel(){
+  const old=channel;
+  channel=null;
+  clearTimeout(iceTimer);clearTimeout(deadline);
+  voice.online(false);
+  live=false; delay=0;
+  old?.close();
+}
 function lost(c){
   if(c!==channel || stopped) return;
   if(!live) return failure('Прямое соединение не установлено. Попробуйте другую сеть или повторите подключение.');
   saveRoom();
+  // Keep a healthy listener alive while the guest refreshes or changes networks.
+  if(host && peer?.open && !peer.disconnected){
+    releaseChannel();
+    status('Ожидаем второго участника');
+    return;
+  }
   resetConnection();
   status('Собеседник отключился');
   handoffs=0;
@@ -84,11 +107,21 @@ function connected(){
 }
 function bind(c){
   if(!c) return failure('Не удалось открыть канал связи.');
+  // A fresh connection from this same tab supersedes a half-open WebRTC channel.
+  if(host && channel && c.metadata?.room===room && c.metadata?.tab &&
+     c.metadata.tab===channel.metadata?.tab) releaseChannel();
   if(channel || (host && c.metadata?.room!==room)){
     c.on('open',()=>{c.send({kind:'full'});setTimeout(()=>c.close(),500)});
     return;
   }
   channel=c;
+  c.peerConnection?.addEventListener('iceconnectionstatechange',()=>{
+    if(channel!==c) return;
+    clearTimeout(iceTimer);
+    const ice=c.peerConnection?.iceConnectionState;
+    if(ice==='failed')lost(c);
+    else if(ice==='disconnected')iceTimer=setTimeout(()=>lost(c),6000);
+  });
   clearTimeout(deadline);
   deadline=setTimeout(()=>lost(c),14000);
   c.on('error',()=>lost(c));
@@ -98,11 +131,25 @@ function bind(c){
     if(channel!==c) return c.close();
     if(host){
       connected();
+      remember(c.peer);
       leader=true;
-      send({kind:'welcome',url:videoURL,id:mediaId,...snapshot(),history:true});
+      send({kind:'welcome',url:videoURL,id:mediaId,...snapshot(),history:true,active:established,tab});
+      established=true;
       ping();
     }
   });
+}
+function dial(p){
+  bind(p.connect(address,{reliable:true,serialization:'json',metadata:{room,tab}}));
+}
+// If the owner's IP changed, the surviving guest might not yet have seen ICE
+// fail. Ask that exact session to redial on a new channel, without waiting for it.
+function notifyGuest(p,id){
+  if(!/^guest-[0-9a-f]{32}$/.test(id))return;
+  const probe=resumeProbe=p.connect(id,{serialization:'json',metadata:{resume:tab}});
+  if(!probe)return;
+  probe.on('error',()=>{});
+  setTimeout(()=>{if(probe===resumeProbe)probe.close()},3500);
 }
 async function start(owner){
   if(stopped) return;
@@ -117,21 +164,30 @@ async function start(owner){
   try{
     await loadScript('./peerjs.min.js');
     if(current!==generation) return;
-    const p=peer=new Peer(owner?address:'guest-'+token());
+    const p=peer=new Peer(owner?address:'guest-'+token(),{token:serverToken});
     p.on('open',()=>{
       if(current!==generation || live || channel) return;
       clearTimeout(deadline);
       if(owner){
         failures=handoffs=0;
         status('Ожидаем второго участника');
-      }else{
-        bind(p.connect(address,{reliable:true,serialization:'json',metadata:{room}}));
-      }
+        if(prior?.remote && !established) notifyGuest(p,prior.remote);
+      }else dial(p);
     });
     p.on('call',call=>voice.answer(call,current===generation && live && call.peer===channel?.peer));
-    p.on('connection',c=>{if(current===generation && owner) bind(c); else c.close()});
+    p.on('connection',c=>{
+      if(current!==generation) return c.close();
+      if(owner) return bind(c);
+      if(live && c.peer===address && c.metadata?.resume && c.metadata.resume===channel?.ownerTab){
+        c.close();
+        releaseChannel();
+        status('Восстанавливаем связь…');
+        dial(p);
+      }else c.close();
+    });
     p.on('error',e=>{
       if(current!==generation || live) return;
+      if(owner && resumeProbe && e.type==='peer-unavailable')return;
       if(e.type==='unavailable-id' && owner) return nextRole(false);
       if(e.type==='peer-unavailable' && !owner) return nextRole(true);
       failure('Ошибка связи ('+e.type+'). Проверьте доступ к PeerJS и повторите подключение.');
@@ -149,7 +205,7 @@ async function start(owner){
     if(current===generation) failure('Не удалось запустить PeerJS. Проверьте соединение и повторите попытку.');
   }
 }
-function reconnect(){failures=handoffs=0;start(true)}
+function reconnect(){failures=handoffs=0;start(host)}
 $('again').onclick=reconnect;
 window.addEventListener('offline',()=>failure('Нет доступа к интернету. Ждём восстановления сети.'));
 window.addEventListener('online',()=>{if(!live)reconnect()});
@@ -260,7 +316,7 @@ function applyTarget(){
   if(!player?.ready || !target) return;
   player.read();
   const t=desired(),run=target.run;
-  const jump=Math.abs(player.time-t)>(run ? .45 : .22);
+  const jump=Math.abs(player.time-t)>(run ? .32 : .09);
   settling=player.embedded && (jump || run!==player.playing);
   quietUntil=now()+(settling?4300:300);
   if(!run && player.playing) player.pause();
@@ -281,7 +337,10 @@ function applyTarget(){
 function nativeChange(event){
   if(!player?.ready) return;
   const {time,playing}=player;
-  if(target && playing===target.run && (event!=='seeked'|| Math.abs(time-desired())<.4)) return;
+  if(target && playing===target.run && (event!=='seeked'|| Math.abs(time-desired())<.4)){
+    if(event==='play' && !leader && Math.abs(time-desired())>.65)applyTarget();
+    return;
+  }
   if(event==='seeked' && now()<quietUntil && target && Math.abs(time-desired())<.6) return;
   clearTimeout(check); problem();
   publish(time,playing);
@@ -351,11 +410,11 @@ setInterval(sampleEmbedded,240);
 setInterval(()=>{
   if(videoURL && player?.ready && player.playing)saveRoom();
   if(!live) return;
-  if(!document.hidden && Date.now()-lastContact>32000)return lost(channel);
+  if(!document.hidden && Date.now()-lastContact>12500)return lost(channel);
   ping();
   if(leader && player?.ready){
     const state=snapshot();
-    if(state.run) send({kind:'tick',id:mediaId,...state});
+    if(state.run && !settling) send({kind:'tick',id:mediaId,...state});
   }
 },3500);
 
@@ -388,9 +447,15 @@ function receive(m){
   if(m.kind==='unavailable' && m.id===mediaId) return notice('У второго участника не загрузилось видео. Попробуйте другую ссылку.');
   if(!Number.isSafeInteger(m.rev) || m.rev<0 || !Number.isFinite(m.t) || m.t<0 || typeof m.run!=='boolean') return;
   if(welcome){
+    const wasHere=established;
+    established=true;
+    remember();
+    channel.ownerTab=m.tab;
     connected();ping();
     if(m.history)send({kind:'history',ids:messages.map(x=>x.id)});
-    if(videoURL && (!m.url || revision>m.rev)){
+    // An existing viewer's live clock takes priority over a reloading tab's cache.
+    if(videoURL && (!m.url || (wasHere && !m.active) ||
+       (revision>m.rev && (wasHere || !m.active)))){
       leader=true; revision=Math.max(m.rev,revision)+1;
       send({kind:'load',url:videoURL,id:mediaId,...snapshot()});saveRoom();return;
     }
@@ -401,7 +466,7 @@ function receive(m){
   if(m.kind==='tick'){
     if(m.id!==mediaId || leader || m.rev!==revision || !player?.ready || !target?.run) return;
     player.read();target=incoming;
-    if(player.playing && Math.abs(player.time-desired())>1.3 && now()>quietUntil) applyTarget();
+    if(player.playing && Math.abs(player.time-desired())>(player.embedded?1.1:.55) && now()>quietUntil) applyTarget();
     return;
   }
   if(!welcome && (m.rev<revision || (m.rev===revision && host))) return;
@@ -417,5 +482,5 @@ function receive(m){
   revision=m.rev;leader=false;saveRoom();
 }
 restore();
-start(!match);
+start(!match || !!prior?.remote);
 
